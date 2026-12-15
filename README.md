@@ -44,3 +44,10 @@ Un site Netlify est public : toute personne qui connaît l'adresse peut ouvrir l
 ## Tests
 
 Le fonctionnement a été vérifié sur 35 parcours (création, modification, suppression, pipeline, facturation, documents, impression, export) dans un navigateur headless.
+
+## Hébergement Cloudflare (branche `cloudflare-api`)
+
+Le CRM est servi par un Worker Cloudflare (`crmmaxis`) qui contient `src/worker.js` et la base D1 `crmmaxis` (liaison `DB`).
+- Connexion : mot de passe défini dans le secret `CRM_PASSWORD` (Workers, crmmaxis, Paramètres, Variables et secrets).
+- Données : API `/api/data/<collection>` sur D1, aucune clé Supabase pour ces données.
+- Le déploiement se fait à chaque push sur la branche de production du Worker (`cloudflare-api` pour l'instant).
