@@ -486,23 +486,27 @@ function nextNumero(type){
 /* ============ Stockage partagé : Supabase (tes appareils voient les mêmes données) ============ */
 function cloudDb(){
   const subs={},last={},cache={};
-  const tbl=c=>"/rest/v1/crm_"+c;
+  const api=(path,opts={})=>fetch("/api/data/"+path,{credentials:"same-origin",headers:{"Content-Type":"application/json"},...opts}).then(async r=>{
+    if(r.status===401){const e=new Error("Non connecté");e.status=401;throw e}
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const t=await r.text();return t?JSON.parse(t):null;
+  });
   async function load(c){
     try{
-      const rows=await sbFetch(tbl(c)+"?select=id,data");
-      const list=rows||[],key=JSON.stringify(list);
-      cache[c]=Object.fromEntries(list.map(r=>[r.id,r.data]));
+      const rows=await api(c)||[];
+      const key=JSON.stringify(rows);
+      cache[c]=Object.fromEntries(rows.map(r=>[r.id,r.data]));
       if(key===last[c])return;
       last[c]=key;
-      const snap={docs:list.map(r=>({id:r.id,exists:true,data:()=>JSON.parse(JSON.stringify(r.data))}))};
+      const snap={docs:rows.map(r=>({id:r.id,exists:true,data:()=>JSON.parse(JSON.stringify(r.data))}))};
       (subs[c]||[]).forEach(cb=>cb(snap));
     }catch(e){
-      if(!sbSession())renderGate();
+      if(e.status===401)renderGate();
       else toast("Synchronisation : "+e.message);
     }
   }
   const save=async(c,id,data)=>{
-    await sbFetch(tbl(c)+"?on_conflict=id",{method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({id,data:JSON.parse(JSON.stringify(data))})});
+    await api(c+"/"+encodeURIComponent(id),{method:"PUT",body:JSON.stringify(data)});
     await load(c);
   };
   return{
@@ -512,7 +516,7 @@ function cloudDb(){
       doc(id){return{
         set:async d=>{await save(c,id,d)},
         update:async d=>{await save(c,id,{...(cache[c]?.[id]||{}),...d})},
-        delete:async()=>{await sbFetch(tbl(c)+"?id=eq."+encodeURIComponent(id),{method:"DELETE",headers:{Prefer:"return=minimal"}});await load(c)}
+        delete:async()=>{await api(c+"/"+encodeURIComponent(id),{method:"DELETE"});await load(c)}
       }}
     }}}
   ;
@@ -535,7 +539,7 @@ function cloudAssets(){
 }
 function renderGate(){
   const nav=$("#nav");if(nav)nav.hidden=true;
-  $("#main").innerHTML=`<h1>Connexion</h1><p class="lede">Ton CRM est partagé entre tes appareils. Connecte-toi avec le code reçu par email.</p>`+sbLoginHtml();
+  $("#main").innerHTML=`<h1>Connexion</h1><p class="lede">Ton CRM est partagé entre tes appareils. Entre ton mot de passe.</p>`+apiLoginHtml();
   $("#modal").innerHTML="";
 }
 async function migrateLocal(){
@@ -586,7 +590,7 @@ async function boot(){
     if(!dbRef){$("#main").innerHTML=`<div class="empty"><h2>Base indisponible</h2>La base n'est pas accessible dans cette vue. Ouvre la page depuis ton compte MAXIS.</div>`;return}
   }else{
     LOCAL=true;
-    if(!sbSession()){renderGate();return}
+    if(!(await apiSessionOk())){renderGate();return}
     CLOUD=true;const cdb=cloudDb();dbRef=cdb;assetsRef=cloudAssets();
     setInterval(cdb.refreshAll,20000);window.addEventListener("focus",cdb.refreshAll);
   }
@@ -1013,6 +1017,15 @@ function demandes(){
   <div id="dem"></div>`;
 }
 let sbCodeSent=false, sbMail="maxiscomfr@gmail.com";
+function apiLoginHtml(msg=""){
+  return `<div class="box"><p class="label">Connexion</p>
+    <p class="muted" style="margin:0">${msg}</p>
+    <div class="inline"><label class="f"><span class="label">Mot de passe</span><input id="api-pw" type="password" autocomplete="current-password"></label>
+    <button class="btn acc" data-act="apiLogin">Se connecter</button></div></div>`;
+}
+async function apiSessionOk(){
+  try{const r=await fetch("/api/session",{credentials:"same-origin"});return r.ok}catch(_){return false}
+}
 function sbLoginHtml(msg=""){
   return `<div class="box"><p class="label">Connexion</p>
     <p class="muted" style="margin:0">${msg||"Reçois un code par email pour afficher les demandes."}</p>
@@ -1584,6 +1597,7 @@ async function act(a,el,e){
       if(modal)paintModal();
       break;
     case "saveReglages": await saveReglages(); break;
+    case "apiLogin": {const pw=$("#api-pw")?.value||"";try{const r=await fetch("/api/login",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:pw})});if(!r.ok)throw new Error("mot de passe refusé");location.reload()}catch(err){toast("Connexion impossible : "+err.message)}break}
     case "sbLogin": {const m=($("#sb-mail")?.value||"maxiscomfr@gmail.com").trim();try{await sbSendLink(m);sbCodeSent=true;sbMail=m;toast("Code envoyé par email");renderGate()}catch(err){toast(err.status===429?"Trop de demandes. Attends 5 minutes puis réessaie une seule fois.":"Envoi impossible : "+err.message)}break}
     case "sbVerify": {const c=($("#sb-code")?.value||"").replace(/\s/g,"");if(!c){toast("Saisis le code reçu");break}try{await sbVerifyCode(sbMail,c);sbCodeSent=false;toast("Connecté");location.reload()}catch(err){toast("Code refusé ou expiré. Demande-en un nouveau.")}break}
     case "sbLogout": sbSave(null); location.reload(); break;

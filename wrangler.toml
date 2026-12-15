@@ -1,0 +1,13 @@
+name = "crmmaxis"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "crmmaxis"
+database_id = "2c34ab0c-f99e-47eb-8ddc-0ac9cf6adfe5"
